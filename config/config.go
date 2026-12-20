@@ -81,6 +81,7 @@ type Credentials struct {
 	SPCredentials    ServicePrincipalCredentials `toml:"service_principal"`
 	WorkloadIdentity WorkloadIdentityCredentials `toml:"workload_identity"`
 	ManagedIdentity  ManagedIdentityCredentials  `toml:"managed_identity"`
+	AzureCLI         AzureCLICredentials         `toml:"azure_cli"`
 	// ClientOptions is the azure identity client options that will be used to authenticate
 	// against an azure cloud. This is a heavy handed approach for now, defining the entire
 	// ClientOptions here, but should allow users to use this provider with AzureStack or any
@@ -115,6 +116,15 @@ func ValidateVnetSubnet(vnetSubnet string) error {
 
 func (c Credentials) GetCredentials() (azcore.TokenCredential, error) {
 	creds := []azcore.TokenCredential{}
+	// A controller run on a workstation has no managed or workload identity; it
+	// reuses the operator's `az login` session instead of a stored client secret.
+	if c.AzureCLI.Enabled {
+		cliCred, err := azidentity.NewAzureCLICredential(&azidentity.AzureCLICredentialOptions{TenantID: c.AzureCLI.TenantID})
+		if err != nil {
+			return nil, fmt.Errorf("failed to get azure cli credentials: %w", err)
+		}
+		creds = append(creds, cliCred)
+	}
 	if spCreds, err := c.SPCredentials.Auth(c.ClientOptions); err == nil {
 		creds = append(creds, spCreds)
 	}
@@ -206,4 +216,9 @@ type WorkloadIdentityCredentials struct {
 
 type ManagedIdentityCredentials struct {
 	ClientID string `toml:"client_id"`
+}
+
+type AzureCLICredentials struct {
+	Enabled  bool   `toml:"enabled"`
+	TenantID string `toml:"tenant_id"`
 }
